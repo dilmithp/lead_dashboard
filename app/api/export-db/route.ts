@@ -25,6 +25,8 @@ export async function POST(request: Request) {
             hours: r.hours,
             website: r.website,
             mapsUrl: r.mapsUrl,
+            lat: r.lat || (r.rawData?.geometry?.location?.lat ? String(r.rawData.geometry.location.lat) : null),
+            lng: r.lng || (r.rawData?.geometry?.location?.lng ? String(r.rawData.geometry.location.lng) : null),
             raw: JSON.stringify({ types: r.rawTypes, fullGoogleData: r.rawData }),
         }));
 

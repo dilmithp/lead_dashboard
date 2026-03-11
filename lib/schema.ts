@@ -16,6 +16,8 @@ export const branches = pgTable('branches', {
   name: text('name').notNull(),
   company: text('company').notNull(),
   location: text('location').notNull(),
+  lat: text('lat'),
+  lng: text('lng'),
   address: text('address'),
   phone: text('phone'),
   rating: text('rating'),

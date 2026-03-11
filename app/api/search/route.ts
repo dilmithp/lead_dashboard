@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { findBusinessLeadsStream } from "@/lib/pipet";
+import { db } from "@/lib/db";
+import { branches } from "@/lib/schema";
 
 // We set max duration to allow long-running streams on Vercel/NextJS if needed
 export const maxDuration = 300; 
@@ -15,11 +17,36 @@ export async function POST(request: Request) {
       );
     }
 
+    // 1. Fetch existing leads from the DB to cross-reference
+    const existingLeads = await db.select({
+      placeId: branches.placeId,
+      id: branches.id,
+      assignedAgentId: branches.assignedAgentId
+    }).from(branches);
+    
+    // Create a fast lookup map
+    const dbLookup = new Map(existingLeads.map(l => [l.placeId, l]));
+
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
         try {
           await findBusinessLeadsStream(businessType || "", location, (msg) => {
+            // Apply db cross-reference if we are sending the final done data
+            if (msg.type === "done" && msg.data && msg.data.leads) {
+               msg.data.leads = msg.data.leads.map((lead: any) => {
+                 const existing = dbLookup.get(lead.placeId);
+                 if (existing) {
+                   return {
+                     ...lead,
+                     dbId: existing.id,
+                     assignedAgentId: existing.assignedAgentId
+                   };
+                 }
+                 return lead;
+               });
+            }
+
             const data = JSON.stringify(msg) + "\n";
             controller.enqueue(encoder.encode(data));
           });

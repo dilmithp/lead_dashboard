@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Shield,
   MapPin,
@@ -20,9 +20,11 @@ import {
   ChevronUp,
   Loader2,
   Briefcase,
+  ChevronRight,
 } from "lucide-react";
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 
 const MapComponent = dynamic(() => import("@/components/MapComponent"), { ssr: false });
 
@@ -44,6 +46,18 @@ interface Lead {
   // filled after enrich
   fullHours?: string;
   rawData?: any;
+  lat?: string;
+  lng?: string;
+  dbId?: number;
+  assignedAgentId?: number | null;
+}
+
+interface Agent {
+  id: number;
+  name: string;
+  tp: string;
+  branch: string;
+  agentCode: string;
 }
 
 interface GridData {
@@ -74,15 +88,55 @@ const typeBadgeColor = (t: string) =>
   TYPE_COLORS[t] || "bg-slate-700/50 text-slate-300 border-slate-600/40";
 
 export default function Home() {
+  const router = useRouter();
   const [location, setLocation] = useState("");
   const [loading, setLoading] = useState(false);
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
   const [enrichingId, setEnrichingId] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportingDb, setExportingDb] = useState(false);
+  
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [assigningId, setAssigningId] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Initial load for agents and persisted state
+  useEffect(() => {
+    fetch("/api/agents")
+      .then(res => res.json())
+      .then(data => {
+        if(data.agents) setAgents(data.agents);
+      }).catch(err => console.error("Failed to fetch agents", err));
+
+    // Restore search state from session storage
+    if (typeof window !== "undefined") {
+      const savedLeads = sessionStorage.getItem("insureLeads_lastResults");
+      const savedLocation = sessionStorage.getItem("insureLeads_lastLocation");
+      
+      if (savedLeads) {
+        try {
+          const parsed = JSON.parse(savedLeads);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setLeads(parsed);
+          }
+        } catch(e) { /* ignore */ }
+      }
+      
+      if (savedLocation) {
+        setLocation(savedLocation);
+      }
+    }
+  }, []);
+
+  // Save current leads to session storage whenever they change meaningfully
+  useEffect(() => {
+    if (typeof window !== "undefined" && leads.length > 0) {
+      sessionStorage.setItem("insureLeads_lastResults", JSON.stringify(leads));
+      sessionStorage.setItem("insureLeads_lastLocation", location);
+    }
+  }, [leads, location]);
 
   // Search/Grid tracking
   const [searchProgress, setSearchProgress] = useState<{ current: number; total: number } | null>(null);
@@ -94,8 +148,11 @@ export default function Home() {
     if (!location) return;
     setLoading(true);
     setLeads([]);
-    setExpandedId(null);
+    setSelectedIds(new Set());
     setGridData(null);
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("insureLeads_lastResults");
+    }
 
     try {
       const res = await fetch("/api/search", {
@@ -137,7 +194,10 @@ export default function Home() {
               } else if (data.type === "progress") {
                 setSearchProgress({ current: data.current, total: data.total });
               } else if (data.type === "done") {
-                setLeads(data.data.leads || []);
+                const newLeads = data.data.leads || [];
+                setLeads(newLeads);
+                // By default, select all leads on a brand new search to preserve previous behavior
+                setSelectedIds(new Set(newLeads.map((l: Lead) => l.placeId)));
               } else if (data.type === "error") {
                 alert("Error: " + data.message);
               }
@@ -189,10 +249,46 @@ export default function Home() {
     }
   };
 
-  const toggleExpand = (lead: Lead) => {
-    const isExpanding = expandedId !== lead.id;
-    setExpandedId(isExpanding ? lead.id : null);
-    if (isExpanding && !lead.enriched) handleEnrich(lead);
+  const handleAssign = async (lead: Lead, agentIdStr: string) => {
+    const assignedAgentId = agentIdStr ? parseInt(agentIdStr) : null;
+    setAssigningId(lead.id);
+
+    try {
+      const res = await fetch("/api/assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lead, assignedAgentId }),
+      });
+      const data = await res.json();
+      
+      if (data.success && data.dbLead) {
+        setLeads((prev) =>
+          prev.map((l) =>
+            l.id === lead.id
+              ? {
+                ...l,
+                assignedAgentId,
+                dbId: data.dbLead.id,
+                enriched: true,
+                phone: data.details?.phone || l.phone,
+                website: data.details?.website || l.website,
+                fullHours: data.details?.hours ? data.details.hours : (l.fullHours || l.hours),
+                rating: data.details?.rating || l.rating,
+                address: data.details?.address || l.address,
+                mapsUrl: data.details?.mapsUrl || l.mapsUrl,
+              }
+              : l
+          )
+        );
+      } else {
+        alert("Failed to assign lead");
+      }
+    } catch (err) {
+      console.error("Assign failed", err);
+      alert("Error assigning lead");
+    } finally {
+      setAssigningId(null);
+    }
   };
 
   const handleCopy = (text: string, key: string) => {
@@ -202,16 +298,24 @@ export default function Home() {
   };
 
   const handleFetchAllAndExportCSV = async () => {
-    if (leads.length === 0) return;
+    const leadsToProcess = leads.filter(l => selectedIds.has(l.placeId));
+    if (leadsToProcess.length === 0) {
+      alert("Please select at least one lead to export.");
+      return;
+    }
+    
     setExportingCsv(true);
     setExportProgress(10); // Initial progress
 
+    // We only process the selected subset, but we need to update the main leads array correctly.
+    // Instead of mutating currentLeads by index (which would be the filtered array), we will iterate over standard leads and mutate where matched.
     let currentLeads = [...leads];
 
-    // 1. Fetch full details for all unenriched leads sequentially
+    // 1. Fetch full details for all selected & unenriched leads sequentially
+    let processedCount = 0;
     for (let i = 0; i < currentLeads.length; i++) {
       const lead = currentLeads[i];
-      if (!lead.enriched && lead.placeId) {
+      if (selectedIds.has(lead.placeId) && !lead.enriched && lead.placeId) {
         try {
           const res = await fetch("/api/enrich", {
             method: "POST",
@@ -235,7 +339,8 @@ export default function Home() {
             setLeads([...currentLeads]);
             
             // Increment progress slightly per enrichment
-            setExportProgress(prev => Math.min(prev + (40 / currentLeads.length), 50));
+            processedCount++;
+            setExportProgress(10 + (40 * (processedCount / leadsToProcess.length)));
           }
         } catch {
           console.error("Enrichment failed for", lead.id);
@@ -243,13 +348,16 @@ export default function Home() {
       }
     }
 
-    // 2. Save all fully enriched leads to the Database
+    // Update leads array to process strictly the selected ones to save to DB / CSV
+    const finalLeadsToExport = currentLeads.filter(l => selectedIds.has(l.placeId));
+
+    // 2. Save all fully enriched selected leads to the Database
     try {
       await fetch("/api/export-db", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          leads: currentLeads,
+          leads: finalLeadsToExport,
           location
         }),
       });
@@ -262,7 +370,7 @@ export default function Home() {
     // 3. Build and download CSV with fully enriched data
     const esc = (v: string) => `"${(v || "").replace(/"/g, '""')}"`;
     const headers = ["Name", "Types", "Address", "Phone", "Rating", "Reviews", "Hours", "Website", "Maps URL"];
-    const rows = currentLeads.map((l) => [
+    const rows = finalLeadsToExport.map((l) => [
       esc(l.name), esc(l.types.join(", ")), esc(l.address), esc(l.phone),
       esc(l.rating), esc(String(l.reviewCount)), esc(l.fullHours || l.hours),
       esc(l.website), esc(l.mapsUrl),
@@ -339,11 +447,11 @@ export default function Home() {
             {leads.length > 0 && (
               <button
                 onClick={handleFetchAllAndExportCSV}
-                disabled={exportingCsv}
+                disabled={exportingCsv || selectedIds.size === 0}
                 className="flex items-center gap-2 text-sm text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed border border-emerald-200 px-3 py-1.5 rounded-lg transition-all font-medium whitespace-nowrap"
               >
                 {exportingCsv ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span className="hidden sm:inline">{exportingCsv ? "Processing..." : "Export All Data (DB & CSV)"}</span>
+                <span className="hidden sm:inline">{exportingCsv ? "Processing..." : `Export ${selectedIds.size} Selected`}</span>
               </button>
             )}
           </div>
@@ -412,18 +520,30 @@ export default function Home() {
         {leads.length > 0 ? (
           <div className="space-y-3">
             {/* Export bar */}
-            <div className="flex items-center justify-between text-sm text-slate-500 px-1 mb-2">
-              <span>
-                <span className="text-slate-900 font-semibold">{leads.length}</span> businesses found in{" "}
-                <span className="text-slate-900 font-semibold">{location}</span>
-              </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-slate-500 px-1 mb-2 bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+              <label className="flex items-center gap-3 cursor-pointer group">
+                <input 
+                  type="checkbox" 
+                  checked={selectedIds.size === leads.length && leads.length > 0} 
+                  onChange={(e) => {
+                    if (e.target.checked) setSelectedIds(new Set(leads.map(l => l.placeId)));
+                    else setSelectedIds(new Set());
+                  }}
+                  className="w-4.5 h-4.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 transition-colors"
+                />
+                <span>
+                  <span className="text-slate-900 font-semibold">{leads.length}</span> businesses found in{" "}
+                  <span className="text-slate-900 font-semibold">{location}</span>
+                  {selectedIds.size > 0 && <span className="text-blue-600 ml-2 font-semibold">({selectedIds.size} selected)</span>}
+                </span>
+              </label>
               <button
                 onClick={handleFetchAllAndExportCSV}
-                disabled={exportingCsv}
-                className="flex items-center gap-1 hover:text-slate-900 disabled:opacity-50 transition-colors font-medium"
+                disabled={exportingCsv || selectedIds.size === 0}
+                className="flex items-center justify-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 hover:text-emerald-800 px-4 py-1.5 rounded-lg disabled:opacity-50 transition-colors font-semibold"
               >
-                {exportingCsv ? <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" /> : <Download className="w-3.5 h-3.5" />}
-                {exportingCsv ? "Exporting..." : "Fetch All & Export CSV"}
+                {exportingCsv ? <Loader2 className="w-4 h-4 animate-spin text-emerald-700" /> : <Download className="w-4 h-4" />}
+                {exportingCsv ? "Exporting..." : `Export ${selectedIds.size} Selected Lead${selectedIds.size !== 1 ? 's' : ''}`}
               </button>
             </div>
 
@@ -439,24 +559,37 @@ export default function Home() {
             )}
 
             {leads.map((lead) => {
-              const isExpanded = expandedId === lead.id;
               const isEnriching = enrichingId === lead.id;
 
               return (
                 <div
                   key={lead.id}
-                  className={`border rounded-2xl transition-all duration-200 overflow-hidden ${isExpanded
-                    ? "border-blue-400 bg-white shadow-xl shadow-blue-900/5 ring-1 ring-blue-400 my-4"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-md"
-                    }`}
+                  className="border border-slate-200 bg-white hover:border-slate-300 hover:shadow-md rounded-2xl transition-all duration-200 overflow-hidden"
                 >
                   {/* Card Header — always visible */}
-                  <div
-                    className="p-5 cursor-pointer"
-                    onClick={() => toggleExpand(lead)}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1 min-w-0">
+                  <div className="flex items-start cursor-pointer group hover:bg-slate-50 transition-colors">
+                    {/* Checkbox Target Area */}
+                    <div className="p-5 pr-1" onClick={(e) => e.stopPropagation()}>
+                      <input 
+                        type="checkbox" 
+                        checked={selectedIds.has(lead.placeId)}
+                        onChange={(e) => {
+                          const newSet = new Set(selectedIds);
+                          if (e.target.checked) newSet.add(lead.placeId);
+                          else newSet.delete(lead.placeId);
+                          setSelectedIds(newSet);
+                        }}
+                        className="w-4.5 h-4.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 mt-1 cursor-pointer"
+                      />
+                    </div>
+                    
+                    {/* Main Navigable Card Area */}
+                    <div
+                      className="p-5 pl-3 flex-1"
+                      onClick={() => router.push(`/lead/${lead.placeId}`)}
+                    >
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                        <div className="flex-1 min-w-0">
                         {/* Name + types */}
                         <div className="flex flex-wrap items-center gap-2 mb-2">
                           <h3 className="font-bold text-slate-900 text-lg leading-tight">{lead.name}</h3>
@@ -503,156 +636,54 @@ export default function Home() {
                       </div>
 
                       {/* Right side: actions + expand toggle */}
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        {lead.mapsUrl && (
-                          <a
-                            href={lead.mapsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 bg-blue-500/10 border border-blue-500/20 px-2.5 py-1.5 rounded-lg transition-all"
-                          >
-                            <ExternalLink className="w-3 h-3" /> Map
-                          </a>
-                        )}
-                        <div className={`text-slate-400 transition-transform duration-200 ${isExpanded ? "rotate-180 text-blue-500" : ""}`}>
-                          <ChevronDown className="w-5 h-5" />
+                      <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 flex-shrink-0 ml-4">
+                        <div onClick={(e) => e.stopPropagation()} className="relative">
+                           {assigningId === lead.id ? (
+                             <div className="flex items-center gap-2 text-xs text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-200 h-9">
+                               <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...
+                             </div>
+                           ) : (
+                             <select
+                               className={`h-9 text-xs font-medium rounded-lg border appearance-none pr-8 pl-3 outline-none transition-colors cursor-pointer disabled:opacity-50 ${lead.assignedAgentId 
+                                   ? "bg-emerald-50 border-emerald-200 text-emerald-800" 
+                                   : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                               }`}
+                               value={lead.assignedAgentId || ""}
+                               onChange={(e) => handleAssign(lead, e.target.value)}
+                               disabled={exportingCsv}
+                             >
+                               <option value="">
+                                 {lead.assignedAgentId ? "Unassign" : "Assign Agent"}
+                               </option>
+                               {agents.map((ag) => (
+                                 <option key={ag.id} value={ag.id}>
+                                   ✓ {String(ag.agentCode).padStart(4, "0")} - {ag.name} ({ag.branch})
+                                 </option>
+                               ))}
+                             </select>
+                           )}
+                           <ChevronDown className="absolute right-2.5 top-2.5 w-4 h-4 text-slate-400 pointer-events-none" />
                         </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Expanded detail panel */}
-                  {isExpanded && (
-                    <div className="border-t border-slate-200 bg-slate-50/50 px-5 pb-5 pt-4">
-                      {isEnriching ? (
-                        <div className="flex items-center gap-3 py-4 text-slate-500">
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                          <span className="text-sm">Fetching full details from Google Places…</span>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-
-                          {/* Phone */}
-                          <DetailCard
-                            icon={<Phone className="w-4 h-4 text-violet-400" />}
-                            label="Phone Number"
-                            value={lead.phone}
-                            copyKey={`phone-${lead.id}`}
-                            copied={copied}
-                            onCopy={handleCopy}
-                            empty="Not available"
-                          />
-
-                          {/* Address */}
-                          <DetailCard
-                            icon={<MapPin className="w-4 h-4 text-blue-400" />}
-                            label="Full Address"
-                            value={lead.address}
-                            copyKey={`addr-${lead.id}`}
-                            copied={copied}
-                            onCopy={handleCopy}
-                            empty="Not available"
-                          />
-
-                          {/* Rating */}
-                          <DetailCard
-                            icon={<Star className="w-4 h-4 text-yellow-400" />}
-                            label="Rating & Reviews"
-                            value={lead.rating ? `${lead.rating} ★  (${lead.reviewCount} reviews)` : ""}
-                            empty="No rating data"
-                          />
-
-                          {/* Hours */}
-                          <DetailCard
-                            icon={<Clock className="w-4 h-4 text-emerald-400" />}
-                            label="Opening Hours"
-                            value={lead.fullHours || lead.hours}
-                            empty="Not available"
-                            multiline
-                          />
-
-                          {/* Website */}
-                          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-                            <div className="flex items-center gap-2 mb-1.5">
-                              <Globe className="w-4 h-4 text-indigo-500" />
-                              <span className="text-xs text-slate-500 uppercase tracking-wider font-medium">Website</span>
-                            </div>
-                            {lead.website ? (
-                              <a
-                                href={lead.website}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-600 hover:text-blue-700 hover:underline text-sm break-all font-medium"
-                              >
-                                {lead.website}
-                              </a>
-                            ) : (
-                              <span className="text-slate-500 text-sm italic">No website found</span>
-                            )}
-                          </div>
-
-                          {/* Business type */}
-                          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-                            <div className="flex items-center gap-2 mb-2">
-                              <Building2 className="w-4 h-4 text-pink-500" />
-                              <span className="text-xs text-slate-500 uppercase tracking-wider font-medium">Business Type</span>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {lead.types.map((t) => (
-                                <span key={t} className={`text-xs px-2 py-0.5 rounded-full border ${typeBadgeColor(t)}`}>
-                                  {t}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-
-                        </div>
-                      )}
-
-                      {/* Action footer */}
-                      {!isEnriching && (
-                        <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-200">
+                        <div className="flex items-center gap-2 mt-2 sm:mt-0">
                           {lead.mapsUrl && (
                             <a
                               href={lead.mapsUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-lg text-sm transition-all shadow-sm"
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 bg-blue-500/10 border border-blue-500/20 px-2.5 py-1.5 rounded-lg transition-all h-9"
                             >
-                              <ExternalLink className="w-3.5 h-3.5" /> Open in Google Maps
+                              <ExternalLink className="w-3 h-3" /> Map
                             </a>
                           )}
-                          {lead.phone && (
-                            <button
-                              onClick={() => handleCopy(lead.phone, `footer-phone-${lead.id}`)}
-                              className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium px-4 py-2 rounded-lg text-sm transition-all shadow-sm"
-                            >
-                              {copied === `footer-phone-${lead.id}` ? (
-                                <CheckCircle className="w-3.5 h-3.5 text-green-500" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5 text-slate-400" />
-                              )}
-                              Copy Phone
-                            </button>
-                          )}
-                          {!lead.enriched && !isEnriching && (
-                            <button
-                              onClick={() => handleEnrich(lead)}
-                              className="flex items-center gap-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium px-4 py-2 rounded-lg text-sm transition-all ml-auto shadow-sm"
-                            >
-                              <Search className="w-3.5 h-3.5 text-slate-400" /> Refresh Details
-                            </button>
-                          )}
-                          {lead.enriched && (
-                            <span className="text-xs text-emerald-600 flex items-center gap-1 ml-auto font-medium bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-100">
-                              <CheckCircle className="w-3.5 h-3.5" /> Full details loaded
-                            </span>
-                          )}
+                          <div className="text-slate-400 transition-transform duration-200 p-2 group-hover:translate-x-1 group-hover:text-blue-500">
+                            <ChevronRight className="w-5 h-5" />
+                          </div>
                         </div>
-                      )}
+                      </div>
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}

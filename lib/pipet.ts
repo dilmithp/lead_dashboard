@@ -179,6 +179,8 @@ export async function findBusinessLeadsStream(
       types: formatTypes(place.types || []),
       rawTypes: place.types || [],
       address: place.vicinity || place.formatted_address || "",
+      lat: place.geometry?.location?.lat ? String(place.geometry.location.lat) : "",
+      lng: place.geometry?.location?.lng ? String(place.geometry.location.lng) : "",
       phone: "",
       rating: place.rating ? String(place.rating) : "",
       reviewCount: place.user_ratings_total || 0,
