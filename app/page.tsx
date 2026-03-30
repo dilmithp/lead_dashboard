@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Image from "next/image";
 import {
   Shield,
   MapPin,
@@ -419,10 +420,10 @@ export default function Home() {
       <header className="border-b border-slate-200 bg-white sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 bg-blue-600 rounded flex items-center justify-center shadow-sm">
-              <Shield className="w-4 h-4 text-white" />
+            <div className="w-12 h-12 rounded flex items-center justify-center shrink-0">
+              <Image src="/azLogo.png" alt="Allianz Logo" width={48} height={48} className="object-contain" />
             </div>
-            <span className="font-bold text-xl text-slate-800">InsureLeads</span>
+            <span className="font-bold text-xl text-blue-900 tracking-tight">Allianz Lanka</span>
             <span className="hidden sm:inline text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200 ml-1">
               Business Finder
             </span>
@@ -462,11 +463,11 @@ export default function Home() {
 
         {/* Hero */}
         <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-full px-4 py-1.5 text-sm mb-5">
+          <div className="inline-flex items-center gap-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-4 py-1.5 text-sm mb-5 font-semibold">
             <Briefcase className="w-3.5 h-3.5" />
-            Insurance Lead Generation · Powered by Google Places
+            Allianz Network · B2B Lead Engine
           </div>
-          <h1 className="text-4xl md:text-5xl font-bold mb-4 bg-gradient-to-b from-slate-900 to-slate-600 bg-clip-text text-transparent">
+          <h1 className="text-4xl md:text-5xl font-bold mb-4 text-blue-900">
             Find Business Leads Near You
           </h1>
           <p className="text-slate-500 text-lg max-w-xl mx-auto mb-8">

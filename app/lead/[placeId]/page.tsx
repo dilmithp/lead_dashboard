@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, use } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -15,6 +16,7 @@ import {
   CheckCircle,
   Image as ImageIcon,
   Building2,
+  Shield,
 } from "lucide-react";
 
 interface Agent {
@@ -183,8 +185,10 @@ export default function LeadProfilePage(props: { params: Promise<{ placeId: stri
             <ArrowLeft className="w-4 h-4" /> Back to Search
           </button>
           <div className="flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-blue-600" />
-            <span className="font-bold text-slate-800">Lead Profile</span>
+            <div className="w-9 h-9 rounded flex items-center justify-center shrink-0">
+              <Image src="/azLogo.png" alt="Allianz Logo" width={36} height={36} className="object-contain" />
+            </div>
+            <span className="font-bold text-blue-900 tracking-tight">Allianz Lanka</span>
           </div>
         </div>
       </header>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Image from "next/image";
 import { Shield, Building2, Users, MapPin, Loader2, Search, CheckCircle, Filter, BarChart3, Database, Phone, Globe, Star } from "lucide-react";
 
 interface Agent {
@@ -109,10 +110,10 @@ export default function Dashboard() {
             <header className="border-b border-slate-200 bg-white sticky top-0 z-50">
                 <div className="max-w-[1600px] mx-auto px-6 h-14 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 bg-blue-600 rounded flex items-center justify-center shadow-sm">
-                            <BarChart3 className="w-4 h-4 text-white" />
+                        <div className="w-10 h-10 rounded flex items-center justify-center shrink-0">
+                            <Image src="/azLogo.png" alt="Allianz Logo" width={40} height={40} className="object-contain" />
                         </div>
-                        <span className="font-semibold text-slate-800 tracking-tight text-lg">Lead Intelligence HQ</span>
+                        <span className="font-semibold text-blue-900 tracking-tight text-lg">Allianz Insurance Lanka Ltd</span>
                         <div className="h-4 w-[1px] bg-slate-300 mx-2"></div>
                         <a href="/" className="text-xs font-medium text-slate-500 hover:text-blue-600 transition">← Exit Dashboard</a>
                     </div>
