@@ -30,6 +30,8 @@ export async function POST(request: Request) {
               hours: details.hours || undefined,
               rating: details.rating || undefined,
               mapsUrl: details.mapsUrl || undefined,
+              lat: details.lat || undefined,
+              lng: details.lng || undefined,
             })
             .where(eq(branches.id, id));
         } catch (dbError) {

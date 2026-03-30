@@ -37,5 +37,7 @@ export async function enrichBranch(placeId: string) {
     rating: r.rating ? String(r.rating) : "",
     mapsUrl: r.url || "",  // the real Google Maps URL for this specific branch
     rawData: r, // Return the entire google payload
+    lat: r.geometry?.location?.lat ? String(r.geometry.location.lat) : undefined,
+    lng: r.geometry?.location?.lng ? String(r.geometry.location.lng) : undefined,
   };
 }

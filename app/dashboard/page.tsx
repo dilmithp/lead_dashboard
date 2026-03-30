@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Image from "next/image";
 import { Shield, Building2, Users, MapPin, Loader2, Search, CheckCircle, Filter, BarChart3, Database, Phone, Globe, Star } from "lucide-react";
 
 interface Agent {
@@ -20,6 +21,11 @@ interface Lead {
     website: string | null;
     rating: string | null;
     assignedAgentId: number | null;
+    lat?: string | null;
+    lng?: string | null;
+    hours?: string | null;
+    address?: string | null;
+    mapsUrl?: string | null;
     raw: string | null;
     parsedRaw?: any;
 }
@@ -104,10 +110,10 @@ export default function Dashboard() {
             <header className="border-b border-slate-200 bg-white sticky top-0 z-50">
                 <div className="max-w-[1600px] mx-auto px-6 h-14 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 bg-blue-600 rounded flex items-center justify-center shadow-sm">
-                            <BarChart3 className="w-4 h-4 text-white" />
+                        <div className="w-10 h-10 rounded flex items-center justify-center shrink-0">
+                            <Image src="/azLogo.png" alt="Allianz Logo" width={40} height={40} className="object-contain" />
                         </div>
-                        <span className="font-semibold text-slate-800 tracking-tight text-lg">Lead Intelligence HQ</span>
+                        <span className="font-semibold text-blue-900 tracking-tight text-lg">Allianz Insurance Lanka Ltd</span>
                         <div className="h-4 w-[1px] bg-slate-300 mx-2"></div>
                         <a href="/" className="text-xs font-medium text-slate-500 hover:text-blue-600 transition">← Exit Dashboard</a>
                     </div>
@@ -201,12 +207,15 @@ export default function Dashboard() {
                             </div>
                         ) : (
                             <table className="w-full text-left text-sm whitespace-nowrap border-collapse">
-                                <thead className="bg-slate-100 text-slate-600 sticky top-0 border-b border-slate-200">
+                                <thead className="bg-slate-100 text-slate-600 sticky top-0 border-b border-slate-200 z-10">
                                     <tr>
-                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60 w-[300px]">Company Profile</th>
-                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60">Contact Insights</th>
-                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60">Location</th>
-                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider w-[240px]">Agent Allocation</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60 min-w-[250px]">Business Profile</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60 min-w-[200px]">Agent Allocation</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60">Contact Info</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60 min-w-[250px]">Address</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60 min-w-[160px]">Coordinates</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider border-r border-slate-200/60 min-w-[200px]">Operating Hours</th>
+                                        <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">Links</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
@@ -226,6 +235,7 @@ export default function Dashboard() {
                                         const typeLabel = types.length > 0 ? types[0].replace(/_/g, ' ') : lead.company;
                                         const googleData = lead.parsedRaw?.fullGoogleData;
                                         const reviews = googleData?.user_ratings_total || 0;
+                                        const hours = lead.hours || googleData?.opening_hours?.weekday_text?.join(', ') || "Not available";
 
                                         return (
                                             <tr key={lead.id} className={`hover:bg-slate-50 transition-colors ${isAssigned ? 'bg-slate-100/50' : 'bg-white'}`}>
@@ -245,38 +255,10 @@ export default function Dashboard() {
                                                     </div>
                                                 </td>
 
-                                                {/* Contact Col */}
-                                                <td className="px-4 py-3 border-r border-slate-200/60">
-                                                    <div className="flex flex-col gap-1.5">
-                                                        {lead.phone ? (
-                                                            <div className="flex items-center gap-1.5 text-slate-700 text-xs">
-                                                                <Phone className="w-3 h-3 text-emerald-600" />
-                                                                <span className="font-mono">{lead.phone}</span>
-                                                            </div>
-                                                        ) : (
-                                                            <span className="text-slate-400 text-xs italic">No phone</span>
-                                                        )}
-                                                        {lead.website || googleData?.website ? (
-                                                            <div className="flex items-center gap-1.5 text-slate-700 text-xs max-w-[180px]">
-                                                                <Globe className="w-3 h-3 text-blue-600" />
-                                                                <a href={lead.website || googleData?.website} target="_blank" className="truncate hover:text-blue-600 hover:underline">{lead.website || googleData?.website}</a>
-                                                            </div>
-                                                        ) : null}
-                                                    </div>
-                                                </td>
-
-                                                {/* Location Col */}
-                                                <td className="px-4 py-3 border-r border-slate-200/60">
-                                                    <div className="flex flex-col gap-1">
-                                                        <span className="text-slate-800 text-xs font-medium">{lead.location}</span>
-                                                        <span className="text-slate-500 text-[11px] truncate max-w-[200px]" title={googleData?.formatted_address || lead.location}>{googleData?.formatted_address || lead.location}</span>
-                                                    </div>
-                                                </td>
-
                                                 {/* Agent Allocation Col */}
-                                                <td className="px-4 py-2.5">
+                                                <td className="px-4 py-2.5 border-r border-slate-200/60">
                                                     <div className={`flex items-center bg-white border rounded py-1 px-2 ${isAssigned ? 'border-emerald-300 bg-emerald-50' : 'border-slate-300'}`}>
-                                                        {isAssigned ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600 mr-2 flex-shrink-0" /> : <div className="w-3.5 h-3.5 mr-2 rounded-full border border-dashed border-slate-400" />}
+                                                        {isAssigned ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600 mr-2 flex-shrink-0" /> : <div className="w-3.5 h-3.5 mr-2 rounded-full border border-dashed border-slate-400 flex-shrink-0" />}
                                                         <select 
                                                             className={`bg-transparent text-xs w-full py-1 outline-none cursor-pointer appearance-none ${isAssigned ? 'text-emerald-700 font-semibold' : 'text-slate-500'}`}
                                                             value={lead.assignedAgentId || ""}
@@ -289,6 +271,62 @@ export default function Dashboard() {
                                                                 </option>
                                                             ))}
                                                         </select>
+                                                    </div>
+                                                </td>
+
+                                                {/* Contact Col */}
+                                                <td className="px-4 py-3 border-r border-slate-200/60">
+                                                    <div className="flex flex-col gap-1.5">
+                                                        {lead.phone ? (
+                                                            <div className="flex items-center gap-1.5 text-slate-700 text-xs">
+                                                                <Phone className="w-3 h-3 text-emerald-600" />
+                                                                <span className="font-mono">{lead.phone}</span>
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-slate-400 text-xs italic">No phone</span>
+                                                        )}
+                                                    </div>
+                                                </td>
+
+                                                <td className="px-4 py-3 border-r border-slate-200/60">
+                                                    <div className="flex flex-col gap-1 min-w-[200px] max-w-[300px]">
+                                                        <span className="text-slate-800 text-xs font-medium bg-slate-100 rounded px-1.5 py-0.5 w-max mb-1 border border-slate-200">{lead.location}</span>
+                                                        <span className="text-slate-600 text-[11px] whitespace-normal" title={googleData?.formatted_address || lead.location}>{googleData?.formatted_address || lead.address || lead.location}</span>
+                                                    </div>
+                                                </td>
+
+                                                {/* Coordinates Col */}
+                                                <td className="px-4 py-3 border-r border-slate-200/60">
+                                                    {(lead.lat || lead.lng || googleData?.geometry?.location) ? (
+                                                        <div className="flex flex-col gap-1 text-[11px] text-slate-800 font-mono bg-slate-50 p-2 rounded border border-slate-200">
+                                                            <div className="flex items-center gap-1.5"><MapPin className="w-3 h-3 text-rose-500" /> <b>Lat:</b> {lead.lat || googleData?.geometry?.location?.lat || "N/A"}</div>
+                                                            <div className="flex items-center gap-1.5"><MapPin className="w-3 h-3 text-transparent" /> <b>Lng:</b> {lead.lng || googleData?.geometry?.location?.lng || "N/A"}</div>
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-slate-400 text-xs italic">Not found</span>
+                                                    )}
+                                                </td>
+
+                                                {/* Operating Hours Col */}
+                                                <td className="px-4 py-3 border-r border-slate-200/60 min-w-[200px]">
+                                                    <div className="text-[11px] text-slate-600 whitespace-normal line-clamp-3" title={hours}>
+                                                        {hours}
+                                                    </div>
+                                                </td>
+
+                                                {/* Links Col */}
+                                                <td className="px-4 py-3">
+                                                    <div className="flex flex-col gap-2">
+                                                        {lead.website || googleData?.website ? (
+                                                            <a href={lead.website || googleData?.website} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 hover:underline max-w-[150px] truncate">
+                                                                <Globe className="w-3.5 h-3.5 flex-shrink-0" /> <span className="truncate">{lead.website || googleData?.website}</span>
+                                                            </a>
+                                                        ) : null}
+                                                        {lead.mapsUrl || googleData?.url ? (
+                                                            <a href={lead.mapsUrl || googleData?.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 hover:underline max-w-[150px] truncate">
+                                                                <MapPin className="w-3.5 h-3.5 flex-shrink-0" /> <span>Google Maps</span>
+                                                            </a>
+                                                        ) : null}
                                                     </div>
                                                 </td>
                                             </tr>
